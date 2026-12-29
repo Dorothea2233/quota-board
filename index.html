@@ -106,9 +106,9 @@ body[data-theme="dark"]{ --cimg:#6aa9e0; --cvid:#b085e0; --coth:#a89e8c; }
 .qsel{font:inherit; font-size:12px; padding:5px 8px; border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:2px; outline:none; max-width:160px}
 .btn.sm{padding:5px 10px; font-size:11.5px}
 .btn.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
-td.matcell{--mc:transparent; box-shadow:inset 3px 0 0 var(--mc); background:color-mix(in srgb, var(--mc) 7%, transparent)}
+td.matcell{--mc:transparent; box-shadow:inset 4px 0 0 var(--mc); background:color-mix(in srgb, var(--mc) 15%, transparent)}
 td.matcell.k-image{--mc:var(--cimg)} td.matcell.k-video{--mc:var(--cvid)} td.matcell.k-other{--mc:var(--coth)} td.matcell.k-none{--mc:transparent}
-td.matcell .cell-in{color:var(--mc); font-weight:600}
+td.matcell .cell-in{color:var(--ink); font-weight:600}
 td.matcell.k-none .cell-in{color:inherit; font-weight:400}
 td.catcell{--cc:transparent; background:color-mix(in srgb, var(--cc) 8%, transparent)}
 .mk{display:flex; align-items:center; gap:6px}
@@ -157,7 +157,12 @@ th .x{
 th .x:hover{color:#fff; background:var(--accent)}
 tbody tr{transition:background .15s}
 tbody tr:hover{background:var(--panel2)}
-tbody tr.big{box-shadow:inset 3px 0 0 var(--c)}
+tbody td.chancell{transition:background .15s}
+tr.big td.chancell{background:color-mix(in srgb, var(--c) 16%, transparent); box-shadow:inset 4px 0 0 var(--c)}
+tbody tr.rk-image{--mk:var(--cimg)} tbody tr.rk-video{--mk:var(--cvid)} tbody tr.rk-other{--mk:var(--coth)} tbody tr.rk-none{--mk:transparent}
+tbody td.data-cell{background:color-mix(in srgb, var(--mk, transparent) 15%, transparent)}
+tbody td.data-cell .num-in{color:var(--ink)}
+tbody td.reqcell .cell-in{font-weight:600}
 tbody td{padding:0 12px; height:46px; position:relative}
 tbody td.cellnum{padding:0 8px}
 .cell-in{
@@ -172,7 +177,7 @@ tbody td.cellnum{padding:0 8px}
 .chan .dot{width:8px; height:8px; border-radius:50%; flex:0 0 8px; background:transparent; border:1.5px solid var(--muted); transition:all .2s}
 tr.big .chan .dot{background:var(--c); border-color:var(--c); box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 18%, transparent)}
 tr.big .chan .cell-in{font-weight:700; letter-spacing:.02em}
-tr.big .chan{color:var(--c)}
+tr.big .chan{color:var(--ink)}
 body[data-theme="dark"] tr.big .chan{filter:brightness(1.35) saturate(1.1)}
 body[data-theme="dark"] .chip.big{filter:brightness(1.05)}
 .rate{display:flex; align-items:center; gap:9px; padding:0 6px}
@@ -181,8 +186,8 @@ body[data-theme="dark"] .chip.big{filter:brightness(1.05)}
 .rate.t-mid .bar i{background:var(--mid)}
 .rate.t-done .bar i{background:var(--ok)}
 .rate.t-over .bar i{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px)}
-.rate .pct{font-family:var(--serif); font-size:13.5px; font-variant-numeric:tabular-nums; width:46px; text-align:right; color:var(--muted)}
-.rate.t-mid .pct{color:var(--mid)} .rate.t-done .pct{color:var(--ok)} .rate.t-over .pct{color:var(--ok); font-weight:700}
+.rate .pct{font-family:var(--serif); font-size:13.5px; font-variant-numeric:tabular-nums; width:46px; text-align:right; color:var(--ink)}
+.rate.t-over .pct{font-weight:700}
 .rate.empty .pct{opacity:.6}
 td.ops{text-align:center; padding:0 4px}
 .op{
@@ -271,7 +276,7 @@ tr:hover .op{opacity:1}
 .kpi .hint .hint-strong{color:var(--ink); font-weight:600}
 .kpi .hint .sepv{opacity:.4; margin:0 5px}
 /* ---------- 合并单元格 ---------- */
-tbody td.span-td{vertical-align:middle; background:inherit}
+tbody td.span-td{vertical-align:middle}
 tbody td.span-td .cell-in{font-weight:inherit}
 /* ---------- 分渠道统计 ---------- */
 .chan-card{margin:0 0 18px}
@@ -435,6 +440,9 @@ body[data-theme="dark"] .lock-card input{background:#0d1117;border-color:#30363d
         <span class="sep"></span>
         <span><b>类目</b></span>
         <span id="legendCat" class="legend"></span>
+        <span class="sep"></span>
+        <span><b>提需人</b></span>
+        <span id="legendReq" class="legend"></span>
       </div>
       <div class="qbar">
         <span class="qlbl">提需人</span>
@@ -540,6 +548,7 @@ const CORE = [
   {key:'packs',    label:'建包数',     type:'num',  w:100},
   {key:'rate',     label:'quota达成率',type:'rate', w:210}
 ];
+const BUILD_TAG = '2026-12-29e';
 const BIG_HUES = ['#1f4e8c','#bf4227','#6b3fa0','#0e7c66','#a8770f'];
 /* 素材类型判定：素材类型文字里出现「视频/video」→视频，出现「图/帧/image/pic」→图片，其余归其他 */
 const MAT_LABEL = {image:'图片', video:'视频', other:'其他', none:'未标注'};
@@ -587,6 +596,23 @@ function catColor(cat){
   let h = 0;
   for (let i=0;i<s.length;i++) h = (h*31 + s.charCodeAt(i)) >>> 0;
   return CAT_PALETTE[h % CAT_PALETTE.length];
+}
+/* 提需人字体颜色：每个提需人固定一色（按名字稳定映射） */
+const REQ_PALETTE = ['#c0392b','#1f6fb2','#1e7a56','#7a3fb0','#b07c12','#0e7c86','#a8426e','#8a5a1e'];
+let REQ_COLORS = {};
+function refreshReqColors(){
+  const set = [];
+  state.rows.forEach(r=>splitReq(r.requester).forEach(n=>{ if (n && !set.some(x=>x.toLowerCase()===n.toLowerCase())) set.push(n); }));
+  ui.multi.requester.forEach(n=>{ if (n && !set.some(x=>x.toLowerCase()===n.toLowerCase())) set.push(n); });
+  set.sort((a,b)=>a.localeCompare(b,'zh'));
+  const m = {};
+  set.forEach((n,i)=>{ m[n.toLowerCase()] = REQ_PALETTE[i % REQ_PALETTE.length]; });
+  REQ_COLORS = m;
+}
+function reqColor(v){
+  const names = splitReq(v);
+  for (const n of names){ const c = REQ_COLORS[String(n).toLowerCase()]; if (c) return c; }
+  return '';
 }
 const SEED = [["bca","16视频","猫窝床家具",3,"emily"],["bca","16视频","狗****",3,"elena"],["bca","16视频","其他****",3,"rowan"],["bca","16视频","玩具",2,"rowan"],["bca","16视频","喂食喂水",1,"rowan"],["bca","16视频","出行",1,"rowan"],["bca","16视频","宠粮",2,"rowan"],["bca","16视频","清洁",1,"elena"],["bca","2图片","类目宣传",0,"rowan"],["fb","11视频","猫窝床家具",1,"emily"],["fb","11视频","狗****",2,"elena"],["fb","11视频","其他****",1,"rowan"],["fb","11视频","玩具",2,"rowan"],["fb","11视频","喂食喂水",1,"rowan"],["fb","11视频","出行",1,"rowan"],["fb","11视频","宠粮",1,"rowan"],["fb","11视频","清洁",1,"elena"],["fb","7图片","猫窝床家具",2,"emily"],["fb","7图片","狗****",2,"elena"],["fb","7图片","其他****",1,"rowan"],["fb","7图片","出行",1,"rowan"],["fb","7图片","宠粮",1,"rowan"],["fb","12高光帧","按照目前现有的达人包来做，尽量包含每个类目",0,""],["uac","4视频","猫窝床家具",1,"emily"],["uac","4视频","狗****",1,"elena"],["uac","4视频","清洁",1,"elena"],["uac","4视频","其他****",1,"rowan"],["uac","6图片","猫窝床家具",1,"emily"],["uac","6图片","狗****",2,"elena"],["uac","6图片","其他****",1,"rowan"],["uac","6图片","宠粮",1,"rowan"],["uac","6图片","出行",1,"rowan"],["uac","3kol","按照目前现有的达人包来做，尽量包含每个类目",0,""],["pmax","12图","猫窝床家具",2,"emily"],["pmax","12图","狗****",2,"elena"],["pmax","12图","其他****",2,"rowan"],["pmax","12图","玩具",1,"rowan"],["pmax","12图","喂食喂水",1,"rowan"],["pmax","12图","出行",2,"rowan"],["pmax","12图","宠粮",2,"rowan"],["pmax","12图","清洁",1,"elena"],["discovery","1视频","狗****",1,"elena"],["discovery","6图","猫窝床家具",2,"emily"],["discovery","6图","狗****",2,"elena"],["discovery","6图","其他****",2,"rowan"],["YOUTUBE","5视频","猫窝床家具",1,"emily"],["YOUTUBE","5视频","狗****",2,"elena"],["YOUTUBE","5视频","其他****",2,"rowan"],["uac西语","3视频","安改英语跑出包",0,""],["uac西语","1试玩","云",0,""],["uac-ios","2视频","北沐",0,""],["uac-ios","1试玩","云",0,""],["Snapchat","云","",0,""],["tt","云","",0,""],["liftoff","10视频","服饰",5,"rowan/emily"],["liftoff","10视频","其他品类",5,"rowan/emily/elena"]];
 const LS_KEY = 'quota-ledger-v3';
@@ -721,6 +747,7 @@ function renderHead(){
 }
 function renderLegend(){
   refreshCatColors();
+  refreshReqColors();
   const el = $('#legendBig');
   el.innerHTML = state.bigChannels.map((b,i)=>{
     const c = BIG_HUES[i%BIG_HUES.length];
@@ -740,6 +767,16 @@ function renderLegend(){
     const on = ui.multi.category.some(x=>String(x||'').trim().toLowerCase()===String(c||'').trim().toLowerCase());
     return '<button class="chip cat'+(on?' on':'')+'" data-catfilter="'+esc(c)+'" style="--c:'+catColor(c)+'" title="点击按该类目筛选"><i></i>'+esc(c)+'</button>';
   }).join(' ') || '<span class="chip small">暂无类目</span>';
+  const rl = $('#legendReq');
+  if (rl) {
+    const names = [];
+    state.rows.forEach(r=>splitReq(r.requester).forEach(n=>{ if (n && !names.includes(n)) names.push(n); }));
+    names.sort((a,b)=>a.localeCompare(b,'zh'));
+    rl.innerHTML = names.map(n=>{
+      const c = REQ_COLORS[n.toLowerCase()] || 'var(--ink)';
+      return '<span class="chip small" style="color:'+c+'; border-color:'+c+'">'+esc(n)+'</span>';
+    }).join(' ') || '<span class="chip small">暂无提需人</span>';
+  }
 }
 
 /* ===================== 筛选 ===================== */
@@ -821,10 +858,10 @@ function rowHtml(r, chSpan, matSpan, matSum){
     if (c.key === 'channel') {
       if (chSpan === -1) return;
       const rs = (chSpan > 1) ? ' rowspan="'+chSpan+'"' : '';
-      tds += '<td'+rs+(chSpan>1?' class="span-td"':'')+'><div class="chan"><span class="dot"></span>'+
+      tds += '<td'+rs+' class="chancell'+(chSpan>1?' span-td':'')+'"><div class="chan"><span class="dot"></span>'+
         '<input class="cell-in" data-fid="channel" data-old="'+esc(r.channel)+'" value="'+esc(r.channel)+'" placeholder="输入渠道"></div></td>';
     } else if (c.key === 'rate') {
-      tds += '<td style="padding:0 4px 0 0">'+rateCell(r)+'</td>';
+      tds += '<td class="data-cell" style="padding:0 4px 0 0">'+rateCell(r)+'</td>';
     } else if (c.key === 'material') {
       if (matSpan === -1) return;
       const rs = (matSpan > 1) ? ' rowspan="'+matSpan+'"' : '';
@@ -835,18 +872,22 @@ function rowHtml(r, chSpan, matSpan, matSum){
       const cc = catColor(r.category);
       tds += '<td class="catcell" style="--cc:'+(cc||'transparent')+'"><div class="mk"><span class="drag-h" data-drag="cat" draggable="true" title="按住拖动：调整同渠道同素材内类目的顺序（整行一起移动）">⠿</span><span class="cdot"></span>'+
         '<input class="cell-in" data-fid="category" value="'+esc(r.category||'')+'" placeholder="类目"></div></td>';
+    } else if (c.key === 'requester') {
+      const rc = reqColor(r.requester);
+      tds += '<td class="reqcell"><input class="cell-in" data-fid="requester" value="'+esc(r.requester||'')+'" placeholder="多人用 / 分隔" style="color:'+(rc||'inherit')+'"></td>';
     } else if (c.type === 'text') {
       tds += '<td><input class="cell-in" data-fid="'+c.key+'" value="'+esc(r[c.key]||'')+'" placeholder="'+ (c.key==='requester'?'多人用 / 分隔':'') +'"></td>';
     } else {
-      tds += '<td class="cellnum"><input class="cell-in num-in" data-fid="'+c.key+'" inputmode="decimal" value="'+esc(r[c.key]==null?0:r[c.key])+'"></td>';
+      tds += '<td class="cellnum data-cell"><input class="cell-in num-in" data-fid="'+c.key+'" inputmode="decimal" value="'+esc(r[c.key]==null?0:r[c.key])+'"></td>';
     }
   });
   tds += '<td class="ops"><button class="op" data-addrow="'+r.id+'" title="在此行下方插入一行（沿用当前渠道/素材）">+</button><button class="op" data-delrow="'+r.id+'" title="删除该行">×</button></td>';
-  const style = big ? ' style="background:'+hexA(col,.06)+';--c:'+col+'"' : ' style="--c:transparent"';
-  return '<tr data-id="'+r.id+'" class="'+(big?'big':'')+'"'+style+'>'+tds+'</tr>';
+  const style = ' style="--c:'+(col||'transparent')+'"';
+  return '<tr data-id="'+r.id+'" class="'+(big?'big ':'')+'rk-'+matKind(r.material)+'"'+style+'>'+tds+'</tr>';
 }
 function renderBody(){
   refreshCatColors();
+  refreshReqColors();
   const rows = visibleRows();
   const body = $('#body');
   if (!rows.length) {
@@ -876,7 +917,7 @@ function renderBody(){
     }
     body.innerHTML = rows.map((r,i)=>rowHtml(r, chSpan[i], matSpan[i], matSum[i])).join('');
   }
-  $('#countNote').textContent = '显示 ' + rows.length + ' / ' + state.rows.length + ' 行';
+  $('#countNote').textContent = '显示 ' + rows.length + ' / ' + state.rows.length + ' 行 · 版本 ' + BUILD_TAG;
   refreshKpis(rows);
 }
 function rowEl(id){ return $('#body tr[data-id="'+id+'"]'); }
@@ -886,11 +927,19 @@ function applyRowColors(t, r){
   const col = big ? bigColor(r.channel) : null;
   t.classList.toggle('big', big);
   t.style.setProperty('--c', col || 'transparent');
-  t.style.background = big ? hexA(col,.06) : '';
+  t.style.background = '';
+  const kind = matKind(r.material);
+  ['rk-image','rk-video','rk-other','rk-none'].forEach(c=>t.classList.remove(c));
+  t.classList.add('rk-' + kind);
   const mt = t.querySelector('td.matcell');
-  if (mt) mt.className = 'matcell k-' + matKind(r.material);
+  if (mt) {
+    const wasSpan = mt.classList.contains('span-td');
+    mt.className = 'matcell k-' + kind + (wasSpan ? ' span-td' : '');
+  }
   const ct = t.querySelector('td.catcell');
   if (ct) ct.style.setProperty('--cc', catColor(r.category) || 'transparent');
+  const rq = t.querySelector('[data-fid="requester"]');
+  if (rq) rq.style.color = reqColor(r.requester) || 'inherit';
 }
 function refreshRow(id){
   const t = rowEl(id); if(!t) return;
@@ -1045,6 +1094,7 @@ $('#board').addEventListener('input', e=>{
     }
     if (key === 'category' || key === 'requester') {
       r[key] = inp.value;
+      if (key === 'requester') { refreshReqColors(); inp.style.color = reqColor(inp.value) || 'inherit'; }
     } else if (key === 'target' || key === 'needs' || key === 'packs') {
       const raw = inp.value.trim();
       r[key] = raw === '' ? 0 : (isFinite(parseFloat(raw)) ? parseFloat(raw) : 0);
@@ -1053,7 +1103,7 @@ $('#board').addEventListener('input', e=>{
       r[key] = (cd && cd.type==='num') ? (inp.value.trim()===''?0:(isFinite(parseFloat(inp.value))?parseFloat(inp.value):0)) : inp.value;
     }
     refreshRow(r.id);
-    if (key === 'requester') refreshRequesterOptions();
+    if (key === 'requester') { refreshRequesterOptions(); renderLegend(); }
     if (key === 'material' || key === 'category' || key === 'channel') renderLegend();
     scheduleSave(); schedulePush();
     return;
