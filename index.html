@@ -115,6 +115,15 @@ td.catcell{--cc:transparent; background:color-mix(in srgb, var(--cc) 8%, transpa
 .mk .cell-in{flex:1; min-width:0}
 .mk .kdot{width:8px; height:8px; border-radius:2px; flex:0 0 8px; background:var(--mc, transparent)}
 .mk .cdot{width:8px; height:8px; border-radius:50%; flex:0 0 8px; background:var(--cc, transparent)}
+/* ---------- 拖拽排序 ---------- */
+.drag-h{flex:0 0 auto; cursor:grab; color:var(--muted); font-size:13px; line-height:1; padding:4px 2px; opacity:.25;
+  user-select:none; -webkit-user-select:none; border-radius:2px; transition:opacity .15s, background .15s}
+tr:hover .drag-h{opacity:.8}
+.drag-h:hover{opacity:1; background:var(--line2)}
+.drag-h:active{cursor:grabbing}
+tr.drag-src>td{opacity:.4}
+tr.drop-before>td{box-shadow:inset 0 3px 0 var(--accent) !important}
+tr.drop-after>td{box-shadow:inset 0 -3px 0 var(--accent) !important}
 .kpi.type .lbl{display:flex; align-items:center; gap:6px}
 .kpi.type .lbl i{width:9px; height:9px; border-radius:2px; display:inline-block}
 .kpi.type .val .unit{font-size:12px; color:var(--muted); font-family:var(--sans); margin:0 4px 0 3px; letter-spacing:.04em}
@@ -542,12 +551,14 @@ function matKind(m){
   if (/video/.test(s)) return 'video';
   return 'other';
 }
-/* 素材类型名称归一化：含「图」→「图片」，含「视频」→「视频」，去掉冗余数字前缀；其余保持原名 */
+/* 素材类型名称归一化：只去掉开头的数量前缀（如「16视频」→「视频」「3kol」→「kol」）；
+   其余名称原样保留（如「kol改图」「kol改视频」不被改写），分类统计时再按名称含图/含视频归入图片/视频 */
 function normMaterialName(v){
-  const s = String(v==null?'':v).trim();
+  let s = String(v==null?'':v).trim();
   if (!s) return s;
-  if (/图/.test(s)) return '图片';
-  if (/视频/.test(s)) return '视频';
+  s = s.replace(/^\d+\s*/, '');
+  if (!s) s = String(v==null?'':v).trim();
+  if (s === '图') return '图片';
   return s;
 }
 function normalizeMaterialNames(){
@@ -817,12 +828,12 @@ function rowHtml(r, chSpan, matSpan, matSum){
     } else if (c.key === 'material') {
       if (matSpan === -1) return;
       const rs = (matSpan > 1) ? ' rowspan="'+matSpan+'"' : '';
-      tds += '<td'+rs+' class="matcell k-'+matKind(r.material)+(matSpan>1?' span-td':'')+'"><div class="mk"><span class="kdot"></span>'+
+      tds += '<td'+rs+' class="matcell k-'+matKind(r.material)+(matSpan>1?' span-td':'')+'"><div class="mk"><span class="drag-h" data-drag="mat" draggable="true" title="按住拖动：调整同渠道内素材类型的顺序（整块一起移动）">⠿</span><span class="kdot"></span>'+
         '<input class="cell-in" data-fid="material" data-old="'+esc(r.material||'')+'" value="'+esc(r.material||'')+'" placeholder="如 视频 / 图片">'+
         (matSum != null ? '<span class="mat-sum" title="该素材类型下目标 quota 合计">合计 '+fmt(matSum||0)+'</span>' : '')+'</div></td>';
     } else if (c.key === 'category') {
       const cc = catColor(r.category);
-      tds += '<td class="catcell" style="--cc:'+(cc||'transparent')+'"><div class="mk"><span class="cdot"></span>'+
+      tds += '<td class="catcell" style="--cc:'+(cc||'transparent')+'"><div class="mk"><span class="drag-h" data-drag="cat" draggable="true" title="按住拖动：调整同渠道同素材内类目的顺序（整行一起移动）">⠿</span><span class="cdot"></span>'+
         '<input class="cell-in" data-fid="category" value="'+esc(r.category||'')+'" placeholder="类目"></div></td>';
     } else if (c.type === 'text') {
       tds += '<td><input class="cell-in" data-fid="'+c.key+'" value="'+esc(r[c.key]||'')+'" placeholder="'+ (c.key==='requester'?'多人用 / 分隔':'') +'"></td>';
@@ -1116,6 +1127,105 @@ $('#btnAddRow').addEventListener('click', ()=>{
   state.rows.push(r);
   renderBody(); save(); schedulePush();
   const t = rowEl(r.id); if (t) { const inp = t.querySelector('[data-fid="channel"]'); if(inp) inp.focus(); t.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+});
+/* ===================== 拖拽排序（同渠道内移动素材类型块 / 同渠道同素材内移动类目块） ===================== */
+let dragState = null;
+function nvKey(v){ return String(v==null?'':v).trim().toLowerCase(); }
+function grabBlock(rowsArr, idx, withCat){
+  if (idx < 0 || idx >= rowsArr.length) return [];
+  const r = rowsArr[idx];
+  const kc = nvKey(r.channel), km = nvKey(r.material), kcat = withCat ? nvKey(r.category) : null;
+  const same = x => nvKey(x.channel)===kc && nvKey(x.material)===km && (!withCat || nvKey(x.category)===kcat);
+  let i = idx, j = idx;
+  while (i > 0 && same(rowsArr[i-1])) i--;
+  while (j+1 < rowsArr.length && same(rowsArr[j+1])) j++;
+  return rowsArr.slice(i, j+1);
+}
+function dragBlockOf(type, row){
+  const i = state.rows.indexOf(row);
+  if (i < 0) return [];
+  return grabBlock(state.rows, i, type === 'cat');
+}
+function clearDropMark(){
+  $$('#body tr.drop-before, #body tr.drop-after').forEach(t=>t.classList.remove('drop-before','drop-after'));
+}
+function canDrop(srcRow, tgtRow, type){
+  if (!srcRow || !tgtRow || srcRow.id === tgtRow.id) return false;
+  if (nvKey(srcRow.channel) !== nvKey(tgtRow.channel)) return false;
+  if (type === 'mat') return nvKey(srcRow.material) !== nvKey(tgtRow.material);
+  return nvKey(srcRow.material) === nvKey(tgtRow.material) && nvKey(srcRow.category) !== nvKey(tgtRow.category);
+}
+function dropPlan(tgtRow, type, clientY){
+  const tgtBlock = dragBlockOf(type, tgtRow);
+  if (!tgtBlock.length) return null;
+  let firstEl = null, lastEl = null;
+  for (const x of tgtBlock){ const el = rowEl(x.id); if (el){ if (!firstEl) firstEl = el; lastEl = el; } }
+  if (!firstEl) return null;
+  const top = firstEl.getBoundingClientRect().top;
+  const bottom = lastEl.getBoundingClientRect().bottom;
+  const after = clientY > (top + bottom) / 2;
+  return {tgtBlock, after, firstEl, lastEl};
+}
+function moveBlockBeforeAfter(srcBlock, tgtBlock, after){
+  const ids = new Set(srcBlock.map(x=>x.id));
+  if (tgtBlock.some(x=>ids.has(x.id))) return false;
+  const rest = state.rows.filter(x=>!ids.has(x.id));
+  const tgtFirstId = tgtBlock[0].id;
+  const ti = rest.findIndex(x=>x.id===tgtFirstId);
+  if (ti < 0) return false;
+  const at = after ? ti + tgtBlock.length : ti;
+  rest.splice(at, 0, ...srcBlock);
+  state.rows = rest;
+  return true;
+}
+document.addEventListener('dragstart', e=>{
+  const h = e.target && e.target.closest ? e.target.closest('[data-drag]') : null;
+  if (!h) return;
+  const tr = h.closest('tr[data-id]'); if (!tr) return;
+  const r = rowById(tr.dataset.id); if (!r) return;
+  const type = h.dataset.drag;
+  if (type === 'mat' && !String(r.material||'').trim()){ e.preventDefault(); return; }
+  dragState = {type, id: r.id};
+  try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.id); } catch(_){}
+  document.body.classList.add('dragging-' + type);
+  dragBlockOf(type, r).forEach(x=>{ const el = rowEl(x.id); if (el) el.classList.add('drag-src'); });
+});
+$('#body').addEventListener('dragover', e=>{
+  if (!dragState) return;
+  const tr = e.target.closest ? e.target.closest('tr[data-id]') : null;
+  if (!tr) return;
+  const src = rowById(dragState.id), tgt = rowById(tr.dataset.id);
+  if (!canDrop(src, tgt, dragState.type)) { clearDropMark(); return; }
+  e.preventDefault();
+  try { e.dataTransfer.dropEffect = 'move'; } catch(_){}
+  const plan = dropPlan(tgt, dragState.type, e.clientY);
+  clearDropMark();
+  if (!plan) return;
+  (plan.after ? plan.lastEl : plan.firstEl).classList.add(plan.after ? 'drop-after' : 'drop-before');
+});
+$('#body').addEventListener('drop', e=>{
+  if (!dragState) return;
+  const tr = e.target.closest ? e.target.closest('tr[data-id]') : null;
+  if (!tr) return;
+  const src = rowById(dragState.id), tgt = rowById(tr.dataset.id);
+  const type = dragState.type;
+  if (!canDrop(src, tgt, type)) { dragState = null; clearDropMark(); return; }
+  e.preventDefault();
+  const plan = dropPlan(tgt, type, e.clientY);
+  const srcBlock = dragBlockOf(type, src);
+  const moved = plan ? moveBlockBeforeAfter(srcBlock, plan.tgtBlock, plan.after) : false;
+  dragState = null;
+  document.body.classList.remove('dragging-mat', 'dragging-cat');
+  clearDropMark();
+  $$('#body tr.drag-src').forEach(t=>t.classList.remove('drag-src'));
+  if (moved) { renderBody(); save(); schedulePush(); }
+});
+document.addEventListener('dragend', ()=>{
+  if (!dragState) return;
+  dragState = null;
+  document.body.classList.remove('dragging-mat', 'dragging-cat');
+  clearDropMark();
+  $$('#body tr.drag-src').forEach(t=>t.classList.remove('drag-src'));
 });
 /* 填完渠道/素材后，把孤立的新行移到同渠道（同素材）块末尾，自动合并单元格 */
 function autoPlaceRow(r){
