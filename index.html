@@ -517,9 +517,24 @@ function matKind(m){
   if (!s) return 'none';
   if (/图/.test(s)) return 'image';      // 名称含「图」→ 图片
   if (/视频/.test(s)) return 'video';    // 名称含「视频」→ 视频
-  if (/帧|image|img|pic|photo|frame/.test(s)) return 'image';
-  if (/video|短片/.test(s)) return 'video';
+  if (/video/.test(s)) return 'video';
   return 'other';
+}
+/* 素材类型名称归一化：含「图」→「图片」，含「视频」→「视频」，去掉冗余数字前缀；其余保持原名 */
+function normMaterialName(v){
+  const s = String(v==null?'':v).trim();
+  if (!s) return s;
+  if (/图/.test(s)) return '图片';
+  if (/视频/.test(s)) return '视频';
+  return s;
+}
+function normalizeMaterialNames(){
+  let changed = false;
+  state.rows.forEach(r=>{
+    const nv = normMaterialName(r.material);
+    if (nv !== r.material) { r.material = nv; r._u = Date.now(); changed = true; }
+  });
+  return changed;
 }
 /* 类目配色：按类目名做稳定映射，同一类目任意时刻同色 */
 const CAT_PALETTE = ['#b6553f','#1f6fb2','#1e7a56','#8a5a1e','#6b3fa0','#0e7c86','#a8426e','#4d6b1f','#8c5a2b','#3d5a80','#9a3b3b','#2f6f5e'];
@@ -547,7 +562,7 @@ const DATA_VER = 2;
 let uid = 1;
 const newId = () => 'r' + (uid++) + '_' + Math.random().toString(36).slice(2,7);
 function rowFromSeed(arr){
-  return {id:newId(), channel:arr[0], material:arr[1], category:arr[2], requester:arr[4]||'', target:(isFinite(parseFloat(arr[3]))?parseFloat(arr[3]):0), needs:0, packs:0};
+  return {id:newId(), channel:arr[0], material:normMaterialName(arr[1]), category:arr[2], requester:arr[4]||'', target:(isFinite(parseFloat(arr[3]))?parseFloat(arr[3]):0), needs:0, packs:0};
 }
 
 /* ===================== 状态 ===================== */
@@ -740,7 +755,7 @@ function rowHtml(r, chSpan, matSpan, matSum){
       if (matSpan === -1) return;
       const rs = (matSpan > 1) ? ' rowspan="'+matSpan+'"' : '';
       tds += '<td'+rs+' class="matcell k-'+matKind(r.material)+(matSpan>1?' span-td':'')+'"><div class="mk"><span class="kdot"></span>'+
-        '<input class="cell-in" data-fid="material" data-old="'+esc(r.material||'')+'" value="'+esc(r.material||'')+'" placeholder="如 2视频 / 3图">'+
+        '<input class="cell-in" data-fid="material" data-old="'+esc(r.material||'')+'" value="'+esc(r.material||'')+'" placeholder="如 视频 / 图片">'+
         (matSpan>1 ? '<span class="mat-sum" title="该素材类型下目标 quota 合计">合计 '+fmt(matSum||0)+'</span>' : '')+'</div></td>';
     } else if (c.key === 'category') {
       const cc = catColor(r.category);
@@ -810,7 +825,25 @@ function refreshRow(id){
   applyRowColors(t, r);
   const rc = t.querySelector('[data-rate]');
   if (rc) rc.parentElement.innerHTML = rateCell(r);
+  refreshMatSum(r.id);
   refreshKpis(visibleRows());
+}
+/* 合并的素材类型单元格里的「合计」实时刷新 */
+function refreshMatSum(id){
+  const rows = visibleRows();
+  const idx = rows.findIndex(x=>x.id === id);
+  if (idx < 0) return;
+  const norm = v => String(v==null?'':v).trim().toLowerCase();
+  const kc = norm(rows[idx].channel), km = norm(rows[idx].material);
+  if (!kc || !km) return;
+  let i = idx, j = idx;
+  while (i > 0 && norm(rows[i-1].channel) === kc && norm(rows[i-1].material) === km) i--;
+  while (j+1 < rows.length && norm(rows[j+1].channel) === kc && norm(rows[j+1].material) === km) j++;
+  if (j === i) return;
+  let sum = 0; for (let x=i; x<=j; x++) sum += num(rows[x].target);
+  const t = rowEl(rows[i].id); if (!t) return;
+  const el = t.querySelector('.mat-sum');
+  if (el) el.textContent = '合计 ' + fmt(sum);
 }
 function setTypeCard(sfx, d){
   $('#k'+sfx+'Needs').textContent = fmt(d.needs);
@@ -957,7 +990,25 @@ $('#board').addEventListener('change', e=>{
   const inp = e.target.closest('[data-fid]');
   if (!inp) return;
   const k = inp.dataset.fid;
-  if (k === 'channel' || k === 'material') renderBody();
+  if (k === 'material') {
+    const tr = inp.closest('tr'); const r = rowById(tr && tr.dataset.id);
+    if (r) {
+      const cur = inp.value.trim();
+      const nv = normMaterialName(cur);
+      if (nv !== inp.value) {
+        const chKey = String(r.channel||'').trim().toLowerCase();
+        const curKey = cur.toLowerCase();
+        state.rows.forEach(x=>{
+          if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === curKey) x.material = nv;
+        });
+        inp.value = nv; inp._old = nv; inp.dataset.old = nv;
+        scheduleSave(); schedulePush();
+      }
+    }
+    renderBody();
+    return;
+  }
+  if (k === 'channel') renderBody();
 });
 $('#board').addEventListener('click', e=>{
   const del = e.target.closest('[data-delrow]');
@@ -1127,6 +1178,7 @@ function loadLocal(){
     state.seedVer = d.seedVer || SEED_VER;
     state.hideZero = !!d.hideZero; state.theme = d.theme || 'light'; state.rev = d.rev || 0; state.updatedAt = d.updatedAt || 0;
     state.rows.forEach(r=>{ if(!r.id) r.id = newId(); });
+    normalizeMaterialNames();
     const maxId = state.rows.reduce((m,r)=>{ const n=parseInt(String(r.id).replace(/^r/,''),10); return isFinite(n)&&n>m?n:m; },0);
     uid = Math.max(uid, maxId+1);
     return true;
@@ -1159,6 +1211,7 @@ function applySnapshot(d){
   state.customCols = Array.isArray(d.customCols)?d.customCols:[];
   if (Array.isArray(d.bigChannels)) state.bigChannels = d.bigChannels;
   state.seedVer = (d.seedVer !== undefined) ? d.seedVer : 0;
+  normalizeMaterialNames();
   return true;
 }
 function extraFields(r){
@@ -1367,6 +1420,7 @@ function matrixToRows(matrix){
     if (!ch && !mat && !cat && !req && !tg && !nd && !pk) { continue; }
     if (ch) lastCh = ch; else ch = lastCh;
     if (mat) lastMat = mat; else mat = lastMat;
+    mat = normMaterialName(mat); lastMat = mat;
     if (!ch && !mat && !cat) { skipped++; continue; }
     const tn = parseFloat(String(tg).replace(/[,，\s]/g,''));
     rows.push({
@@ -1440,7 +1494,7 @@ $('#fileImport').addEventListener('change', e=>{ const f = e.target.files && e.t
 $('#importAppend').addEventListener('click', ()=>applyImport('append'));
 $('#importReplace').addEventListener('click', ()=>applyImport('replace'));
 $('#btnTpl').addEventListener('click', ()=>{
-  const lines = [IMPORT_TEMPLATE_HEAD, 'bca,16视频,猫窝床家具,安,3,0,0', 'bca,7图片,清洁,云/北,2,0,0'];
+  const lines = [IMPORT_TEMPLATE_HEAD, 'bca,视频,猫窝床家具,安,3,0,0', 'bca,图片,清洁,云/北,2,0,0'];
   const blob = new Blob(['\ufeff'+lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'quota导入模板.csv';
   document.body.appendChild(a); a.click(); a.remove();
@@ -1624,6 +1678,7 @@ function cloudApplyRemote(remote, replace){
     });
     state.rows = out;
   }
+  if (normalizeMaterialNames()) cloud.dirty = true;
   adopted.forEach(id=>{ const r = state.rows.find(x=>x.id===id); if (r) cloud.sig.set(r.id, rowSig(r)); });
   if (replace || (remote.colsU||0) > (state.colsU||0)) {
     if (Array.isArray(remote.customCols)) state.customCols = remote.customCols;
@@ -1793,7 +1848,7 @@ async function cloudUnlock(pass){
     hideLock();
     renderAll(); applyTheme(); save();
     cloudSubscribe();
-    if (exists) cloudStatus(); else cloudPush();
+    if (exists) { cloudStatus(); if (cloud.dirty) cloudPush(); } else cloudPush();
   } catch(err){
     $('#lockErr').textContent = '连接失败，请检查网络后重试';
     setSync('err','连接失败');
@@ -1852,7 +1907,18 @@ function boot(){
   renderAll();
   syncMineButton();
   save();
-  if (cloudConfigured()) cloudBoot(); else initSync(hashLoaded);
+  if (cloudConfigured()) cloudBoot();
+  else {
+    const _c = window.QUOTA_BOARD_CONFIG;
+    let _why = '';
+    if (!_c) _why = '本地模式 · 未读取到 config.js';
+    else if (_c.supabaseUrl && !_c.supabaseAnonKey) _why = '本地模式 · 密钥未填';
+    else if (!_c.supabaseUrl && _c.supabaseAnonKey) _why = '本地模式 · 项目地址未填';
+    else _why = '本地模式 · config.js 仍是空模板';
+    initSync(hashLoaded);
+    setSync('off', _why);
+    setTimeout(()=>toast(_why), 500);
+  }
   if (hashLoaded) { save(); toast('已载入共享链接中的看板数据'); }
 }
 boot();
