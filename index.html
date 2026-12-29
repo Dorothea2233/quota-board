@@ -58,7 +58,12 @@ h1 em{font-style:normal; color:var(--accent)}
 .switch input{accent-color:var(--accent); width:14px; height:14px; margin:0}
 .sync-dot{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--muted); margin-right:6px}
 .sync-dot.on{background:var(--ok)} .sync-dot.err{background:var(--accent)}
-.sync-note{font-size:11.5px; color:var(--muted)}
+.sync-note{font-size:11.5px; color:var(--muted); cursor:pointer}
+.sync-note:hover{text-decoration:underline}
+.board-tag{font-size:11px; padding:2px 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); background:var(--panel); cursor:help; letter-spacing:.3px}
+.local-warn{margin:14px 0 0; padding:10px 14px; border:1px solid var(--accent); border-left-width:4px; border-radius:3px; background:var(--panel); color:var(--ink); font-size:12.5px; line-height:1.6}
+.local-warn b{color:var(--accent)}
+.lock-id{font-size:11.5px; color:var(--muted); margin-top:8px; letter-spacing:.4px}
 /* ---------- kpis ---------- */
 .kpis{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) minmax(240px,1.5fr); gap:12px; margin:26px 0 18px}
 .kpi{
@@ -318,7 +323,8 @@ body[data-theme="dark"] .lock-card input{background:#0d1117;border-color:#30363d
       <p class="sub">渠道 × 素材类型 × 类目 的配额分配、提需与建包达成追踪 · 所有单元格可直接编辑</p>
     </div>
     <div class="toolbar">
-      <span class="sync-note" id="syncNote"><span class="sync-dot" id="syncDot"></span><span id="syncText">本地模式</span></span>
+      <span class="sync-note" id="syncNote" title="点击立即从云端拉取最新数据"><span class="sync-dot" id="syncDot"></span><span id="syncText">本地模式</span></span>
+      <span class="board-tag" id="boardTag" style="display:none" title="同一口令对应同一编号。两台电脑编号一致 = 看的是同一份共享数据"></span>
       <label class="switch" title="隐藏目标 quota 为 0 的行"><input type="checkbox" id="chkZero"> 隐藏 quota=0</label>
       <button class="btn" id="btnBig">大渠道设置</button>
       <button class="btn" id="btnTheme">深色主题</button>
@@ -328,6 +334,8 @@ body[data-theme="dark"] .lock-card input{background:#0d1117;border-color:#30363d
       <button class="btn solid" id="btnShare">复制共享链接</button>
     </div>
   </header>
+
+  <div class="local-warn" id="localWarn" style="display:none"></div>
 
   <section class="kpis">
     <div class="kpi"><div class="lbl">目标 quota 总数</div><div class="val" id="kTarget">0</div>
@@ -488,7 +496,7 @@ body[data-theme="dark"] .lock-card input{background:#0d1117;border-color:#30363d
     <input type="password" id="lockPass" placeholder="团队口令" autocomplete="off">
     <button class="btn solid lock-btn" id="lockGo">进入看板</button>
     <div class="lock-err" id="lockErr"></div>
-    <div class="lock-foot">实时共享 · 修改自动保存</div>
+    <div class="lock-foot">实时共享 · 修改自动保存 · 口令区分大小写，进入后顶部会显示「看板编号」，两台设备编号一致即为同一份数据</div>
   </div>
 </div>
 
@@ -1621,7 +1629,8 @@ const CLOUD_CFG = window.QUOTA_BOARD_CONFIG || {};
 const cloud = {
   on:false, sb:null, key:'', pass:'', ch:null, cid:'c'+Math.random().toString(36).slice(2,9),
   sig:new Map(), del:{}, colSig:'', bigSig:'', dirty:false, editSeq:0, pushing:false, again:false,
-  lastSync:0, online:0, pendingRender:false, timer:null
+  lastSync:0, online:0, pendingRender:false, timer:null,
+  id:'', remoteAt:0, poll:null
 };
 function cloudConfigured(){ return !!(CLOUD_CFG.supabaseUrl && CLOUD_CFG.supabaseAnonKey); }
 async function sha256hex(str){
@@ -1722,6 +1731,10 @@ function cloudSafeRender(){
 function cloudStatus(extra){
   const n = cloud.online;
   setSync('ok', '已同步 ' + timeStr(cloud.lastSync) + (n > 1 ? ' · 在线 ' + n + ' 人' : '') + (extra||''));
+  const tag = $('#boardTag');
+  if (tag && cloud.id) { tag.style.display = ''; tag.textContent = '看板编号 ' + cloud.id; }
+  const si = $('#syncInfo');
+  if (si) si.textContent = '共享模式 · 看板编号 ' + cloud.id + ' · 最近同步 ' + timeStr(cloud.lastSync);
 }
 
 async function cloudPush(){
@@ -1743,11 +1756,15 @@ async function cloudPush(){
     const res = await cloud.sb.rpc('qb_save', { p_key: cloud.key, p_payload: payload });
     if (res && res.error) throw res.error;
     if ((cloud.editSeq || 0) === seq0) cloud.dirty = false;
+    cloud.fail = 0;
     cloud.lastSync = Date.now();
+    cloud.remoteAt = payload.updatedAt;
     cloudStatus();
     if (cloud.ch) { try { cloud.ch.send({ type:'broadcast', event:'state', payload }); } catch(e){} }
   } catch(err){
+    cloud.fail = (cloud.fail||0) + 1;
     setSync('err','同步失败，重试中…');
+    if (cloud.fail === 3) toast('云端保存失败，已自动重试 —— 修改暂时只存在本机，请检查口令/网络');
     cloud.again = true; nextDelay = 2500;
   } finally {
     cloud.pushing = false;
@@ -1757,6 +1774,7 @@ async function cloudPush(){
 
 function cloudReceive(payload){
   if (!cloud.on || !payload || !Array.isArray(payload.rows)) return;
+  cloud.remoteAt = payload.updatedAt || 0;
   cloudApplyRemote(payload, false);
   cloudSafeRender();
   save();
@@ -1765,20 +1783,38 @@ function cloudReceive(payload){
   if (cloud.dirty) { clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 450); }
 }
 
-async function cloudResync(){
-  if (!cloud.on) return;
+/* 从云端拉一次；force=true 时忽略“先不打断正在输入”的判断。
+   返回 true 表示确实应用了云端更新的数据 */
+async function cloudResync(force){
+  if (!cloud.on) return false;
+  if (!force && cloud.pushing) return false;
   try {
     const { data, error } = await cloud.sb.rpc('qb_load', { p_key: cloud.key });
     if (error) throw error;
     let remote = data;
     if (typeof remote === 'string') { try { remote = JSON.parse(remote); } catch(e){ remote = null; } }
     if (remote && Array.isArray(remote.rows)) {
+      if ((remote.updatedAt||0) === cloud.remoteAt) return false;
+      const ae = document.activeElement;
+      if (!force && ae && ae.closest && ae.closest('#board')) return false; // 正在输入时先不动
+      cloud.remoteAt = remote.updatedAt || 0;
       cloudApplyRemote(remote, false);
       cloudSafeRender();
       save();
+      cloud.lastSync = Date.now();
+      cloudStatus();
       if (cloud.dirty) { clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 450); }
+      return true;
     }
   } catch(e){}
+  return false;
+}
+
+/* 兜底轮询：即使实时推送通道被网络环境挡住，也能在几秒内看到同事的修改 */
+function cloudPoll(){
+  if (!cloud.on) return;
+  if (cloud.pushing || cloud.dirty) return;
+  cloudResync(false);
 }
 
 function cloudSubscribe(){
@@ -1802,7 +1838,7 @@ function cloudSubscribe(){
   ch.subscribe(status => {
     if (status === 'SUBSCRIBED') {
       try { ch.track({ name: myName() || cloud.cid, at: Date.now() }); } catch(e){}
-      cloudResync();
+      cloudResync(true);
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       setSync('err','连接中断，重连中…');
     }
@@ -1832,6 +1868,8 @@ async function cloudUnlock(pass){
       if (!ok) { btn.disabled = false; btn.textContent = '进入看板'; cloudUnlocking = false; return; }
     }
     cloud.sb = sb; cloud.key = key; cloud.pass = pass;
+    cloud.id = key.slice(-8).toUpperCase();
+    cloud.remoteAt = (remote && remote.updatedAt) || 0;
     cloud.sig.clear(); cloud.del = {}; cloud.dirty = false; cloud.lastSync = 0;
     if (exists) {
       cloudApplyRemote(remote, true);
@@ -1847,7 +1885,9 @@ async function cloudUnlock(pass){
     hideLock();
     renderAll(); applyTheme(); save();
     cloudSubscribe();
+    if (!cloud.poll) cloud.poll = setInterval(cloudPoll, 4000);
     if (exists) { cloudStatus(); if (cloud.dirty) cloudPush(); } else cloudPush();
+    toast('已进入共享看板 · 看板编号 ' + cloud.id + (exists ? '' : '（新建）'));
   } catch(err){
     $('#lockErr').textContent = '连接失败，请检查网络后重试';
     setSync('err','连接失败');
@@ -1859,6 +1899,12 @@ async function cloudUnlock(pass){
 
 function cloudBoot(){
   showLock();
+  const sn = $('#syncNote');
+  if (sn) sn.addEventListener('click', async ()=>{
+    if (!cloud.on) { toast('当前是本地模式，未连接共享看板'); return; }
+    const changed = await cloudResync(true);
+    toast(changed ? '已拉取云端最新数据' : '已是最新数据');
+  });
   $('#lockGo').addEventListener('click', ()=> cloudUnlock($('#lockPass').value));
   $('#lockPass').addEventListener('keydown', e=>{ if (e.key === 'Enter') cloudUnlock($('#lockPass').value); });
   const sw = $('#lockSwitch');
@@ -1916,6 +1962,11 @@ function boot(){
     else _why = '本地模式 · config.js 仍是空模板';
     initSync(hashLoaded);
     setSync('off', _why);
+    const lw = $('#localWarn');
+    if (lw) {
+      lw.style.display = '';
+      lw.innerHTML = '<b>本地模式：</b>此页面的修改只保存在当前这台电脑的浏览器里，<b>不会同步给同事</b>（' + esc(_why) + '）。请通过 GitHub 链接打开并输入团队口令，顶部出现「看板编号」才是共享状态。';
+    }
     setTimeout(()=>toast(_why), 500);
   }
   if (hashLoaded) { save(); toast('已载入共享链接中的看板数据'); }
