@@ -756,7 +756,7 @@ function rowHtml(r, chSpan, matSpan, matSum){
       const rs = (matSpan > 1) ? ' rowspan="'+matSpan+'"' : '';
       tds += '<td'+rs+' class="matcell k-'+matKind(r.material)+(matSpan>1?' span-td':'')+'"><div class="mk"><span class="kdot"></span>'+
         '<input class="cell-in" data-fid="material" data-old="'+esc(r.material||'')+'" value="'+esc(r.material||'')+'" placeholder="如 视频 / 图片">'+
-        (matSpan>1 ? '<span class="mat-sum" title="该素材类型下目标 quota 合计">合计 '+fmt(matSum||0)+'</span>' : '')+'</div></td>';
+        (matSum != null ? '<span class="mat-sum" title="该素材类型下目标 quota 合计">合计 '+fmt(matSum||0)+'</span>' : '')+'</div></td>';
     } else if (c.key === 'category') {
       const cc = catColor(r.category);
       tds += '<td class="catcell" style="--cc:'+(cc||'transparent')+'"><div class="mk"><span class="cdot"></span>'+
@@ -780,7 +780,7 @@ function renderBody(){
   } else {
     // 连续相同（渠道 / 渠道+素材类型）的行合并单元格；空值不合并
     const n = rows.length;
-    const chSpan = new Array(n).fill(1), matSpan = new Array(n).fill(1), matSum = new Array(n).fill(0);
+    const chSpan = new Array(n).fill(1), matSpan = new Array(n).fill(1), matSum = new Array(n).fill(null);
     const norm = v => String(v==null?'':v).trim().toLowerCase();
     for (let i=0;i<n;){
       const k = norm(rows[i].channel);
@@ -795,9 +795,9 @@ function renderBody(){
       if (kc && km) { while (j<n && norm(rows[j].channel)===kc && norm(rows[j].material)===km) j++; }
       if (j-i > 1) {
         matSpan[i] = j-i; for (let x=i+1;x<j;x++) matSpan[x] = -1;
-        let sum = 0; for (let x=i;x<j;x++) sum += num(rows[x].target);
-        matSum[i] = sum;
       }
+      let sum = 0; for (let x=i;x<j;x++) sum += num(rows[x].target);
+      matSum[i] = km ? sum : null;   // 每个素材类型都显示合计（含单行）
       i = j;
     }
     body.innerHTML = rows.map((r,i)=>rowHtml(r, chSpan[i], matSpan[i], matSum[i])).join('');
@@ -839,7 +839,6 @@ function refreshMatSum(id){
   let i = idx, j = idx;
   while (i > 0 && norm(rows[i-1].channel) === kc && norm(rows[i-1].material) === km) i--;
   while (j+1 < rows.length && norm(rows[j+1].channel) === kc && norm(rows[j+1].material) === km) j++;
-  if (j === i) return;
   let sum = 0; for (let x=i; x<=j; x++) sum += num(rows[x].target);
   const t = rowEl(rows[i].id); if (!t) return;
   const el = t.querySelector('.mat-sum');
