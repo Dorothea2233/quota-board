@@ -290,6 +290,19 @@ body[data-theme="dark"] .chan-name.big{filter:brightness(1.3)}
 .cs-rate.t-done .pct,.cs-rate.t-over .pct{color:var(--ok)} .cs-rate.t-mid .pct{color:var(--mid)}
 .chan-empty{padding:18px 16px; color:var(--muted); font-size:12.5px}
 .mat-sum{font-size:10.5px; color:var(--muted); white-space:nowrap; padding:0 4px 0 0; font-variant-numeric:tabular-nums}
+/* ---------- 表头多选筛选 ---------- */
+.hsel-btn{display:flex; align-items:center; justify-content:space-between; gap:5px; width:100%; box-sizing:border-box;
+  font:inherit; font-size:12px; padding:5px 7px; border:1px solid var(--line); background:var(--paper); color:var(--ink);
+  border-radius:2px; cursor:pointer; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hsel-btn:hover{border-color:var(--accent)}
+.hsel-btn.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+.hsel-panel{position:fixed; z-index:80; min-width:180px; max-width:300px; max-height:300px; overflow:auto; display:none;
+  background:var(--panel); border:1px solid var(--line); border-radius:3px; box-shadow:var(--shadow); padding:6px}
+.hsel-panel.on{display:block}
+.hsel-head{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:3px 6px 6px;
+  border-bottom:1px solid var(--line2); margin-bottom:4px; font-size:11px; color:var(--muted)}
+.hsel-head button{border:none; background:transparent; color:var(--accent); font:inherit; font-size:11px; cursor:pointer; padding:0}
+.hsel-empty{padding:8px; color:var(--muted); font-size:12px}
 </style>
 
 <style id="lockCss">
@@ -501,6 +514,7 @@ body[data-theme="dark"] .lock-card input{background:#0d1117;border-color:#30363d
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="hsel-panel" id="hselPanel"></div>
 
 <script src="config.js"></script>
 <script>
@@ -584,7 +598,7 @@ const state = {
   updatedAt: 0,
   seedVer: SEED_VER
 };
-const ui = { filters: {channel:'',material:'',category:'',requester:'',target:'',needs:'',rate:''}, kind:'', mine:false, reqSel:[] };
+const ui = { filters: {target:'',needs:'',rate:''}, multi:{channel:[],material:[],category:[],requester:[]}, kind:'', mine:false };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -624,7 +638,53 @@ function defs(){
 }
 function renderCols(){
   const d = defs();
-  $('#cols').innerHTML = d.map(c=>'<col style="width:'+c.w+'px">').join('') + '<col style="width:52px">';
+  $('#cols').innerHTML = d.map(c=>'<col style="width:'+c.w+'px">').join('') + '<col style="width:78px">';
+}
+/* ===================== 表头多选筛选（精确匹配） ===================== */
+const HSEL_TITLE = {channel:'渠道', material:'素材类型', category:'类目', requester:'提需人'};
+let hselKey = '';
+function hselLabel(key){
+  const arr = ui.multi[key];
+  if (!arr.length) return '全部'+HSEL_TITLE[key]+' <span class="msel-caret">▾</span>';
+  const txt = arr.length===1 ? arr[0] : (arr[0]+' 等'+arr.length+'项');
+  return esc(txt) + ' <span class="msel-caret">▾</span>';
+}
+function updateHselButtons(){
+  $$('[data-hsel]').forEach(b=>{
+    const k = b.dataset.hsel;
+    b.innerHTML = hselLabel(k);
+    b.classList.toggle('on', ui.multi[k].length>0);
+    b.title = ui.multi[k].length ? ui.multi[k].join('、') : ('按'+HSEL_TITLE[k]+'筛选（可多选）');
+  });
+}
+function filterOptions(key){
+  const set = [];
+  const has = v => set.some(x=>x.toLowerCase()===String(v).toLowerCase());
+  state.rows.forEach(r=>{
+    if (key === 'requester') splitReq(r.requester).forEach(v=>{ if (v && !has(v)) set.push(v); });
+    else { const v = String(r[key]||'').trim(); if (v && !has(v)) set.push(v); }
+  });
+  ui.multi[key].forEach(v=>{ if (v && !has(v)) set.push(v); });
+  if (key === 'requester' && ui.mine && myName() && !has(myName())) set.push(myName());
+  return set;
+}
+function openHsel(key, btn){
+  const p = $('#hselPanel');
+  hselKey = key;
+  const opts = filterOptions(key);
+  const sel = ui.multi[key].map(x=>x.toLowerCase());
+  p.innerHTML = '<div class="hsel-head"><span>'+HSEL_TITLE[key]+'（可多选）</span>'+
+    '<button type="button" data-hsel-clear="'+key+'">清空</button></div>' +
+    (opts.length ? opts.map(o=>'<label class="msel-item"><input type="checkbox" value="'+esc(o)+'"'+
+      (sel.includes(o.toLowerCase())?' checked':'')+'> <span>'+esc(o)+'</span></label>').join('')
+      : '<div class="hsel-empty">暂无可选项</div>');
+  p.classList.add('on');
+  const r = btn.getBoundingClientRect();
+  const pw = p.offsetWidth, vw = window.innerWidth;
+  let left = Math.min(r.left, vw - pw - 8); if (left < 8) left = 8;
+  let top = r.bottom + 4;
+  if (top + p.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - p.offsetHeight - 4);
+  p.style.left = left + 'px'; p.style.top = top + 'px';
 }
 function renderHead(){
   const d = defs();
@@ -638,12 +698,15 @@ function renderHead(){
   d.forEach(c=>{
     if (c.type==='rate') h2 += '<th><input class="f-in" data-filter="rate" placeholder="如 ≥100"></th>';
     else if (c.type==='num') h2 += '<th><input class="f-in" data-filter="'+c.key+'" placeholder="如 ≥2" style="text-align:right"></th>';
+    else if (c.key==='channel'||c.key==='material'||c.key==='category'||c.key==='requester')
+      h2 += '<th><button type="button" class="hsel-btn" data-hsel="'+c.key+'">'+hselLabel(c.key)+'</button></th>';
     else h2 += '<th><input class="f-in" data-filter="'+c.key+'" placeholder="筛选"></th>';
   });
   h2 += '<th></th></tr>';
   $('#head').innerHTML = h1 + h2;
   // 回填已存在的筛选值
   $$('[data-filter]').forEach(inp=>{ inp.value = ui.filters[inp.dataset.filter] || ''; });
+  updateHselButtons();
 }
 function renderLegend(){
   refreshCatColors();
@@ -663,7 +726,7 @@ function renderLegend(){
   state.rows.forEach(r=>{ const c = String(r.category||'').trim(); if (c && c!=='/' && c!=='-' && !cats.includes(c)) cats.push(c); });
   const cl = $('#legendCat');
   cl.innerHTML = cats.slice(0,14).map(c=>{
-    const on = String(ui.filters.category||'').trim() === c;
+    const on = ui.multi.category.some(x=>String(x||'').trim().toLowerCase()===String(c||'').trim().toLowerCase());
     return '<button class="chip cat'+(on?' on':'')+'" data-catfilter="'+esc(c)+'" style="--c:'+catColor(c)+'" title="点击按该类目筛选"><i></i>'+esc(c)+'</button>';
   }).join(' ') || '<span class="chip small">暂无类目</span>';
 }
@@ -689,12 +752,13 @@ function visibleRows(){
   return state.rows.filter(r=>{
     if (state.hideZero && num(r.target) === 0) return false;
     if (ui.kind && matKind(r.material) !== ui.kind) return false;
-    if (ui.reqSel.length && !splitReq(r.requester).some(n=>ui.reqSel.includes(n))) return false;
     if (ui.mine && !splitReq(r.requester).some(n=>n.toLowerCase() === String(myName()||'').trim().toLowerCase())) return false;
-    for (const k of ['channel','material','category','requester']) {
-      const q = (f[k]||'').trim().toLowerCase();
-      if (q && !String(r[k]||'').toLowerCase().includes(q)) return false;
-    }
+    const mm = ui.multi;
+    const eqv = (a,b)=>String(a==null?'':a).trim().toLowerCase() === String(b==null?'':b).trim().toLowerCase();
+    if (mm.channel.length && !mm.channel.some(x=>eqv(x, r.channel))) return false;
+    if (mm.material.length && !mm.material.some(x=>eqv(x, r.material))) return false;
+    if (mm.category.length && !mm.category.some(x=>eqv(x, r.category))) return false;
+    if (mm.requester.length && !splitReq(r.requester).some(n=>mm.requester.some(x=>eqv(x, n)))) return false;
     if (f.target.trim() && !cmp(num(r.target), f.target)) return false;
     if (f.needs.trim() && !cmp(num(r.needs), f.needs)) return false;
     if (f.rate.trim()) {
@@ -712,39 +776,30 @@ function myName(){
   try { return localStorage.getItem('quota-me') || ''; } catch(err){ return ''; }
 }
 function setMyName(v){ try { localStorage.setItem('quota-me', v); } catch(err){} }
-function requesterNames(){
-  const set = [];
-  state.rows.forEach(r=>{ splitReq(r.requester).forEach(v=>{ if (v && !set.includes(v)) set.push(v); }); });
-  ui.reqSel.forEach(v=>{ if (v && !set.includes(v)) set.push(v); });
-  if (ui.mine && myName() && !set.includes(myName())) set.push(myName());
-  return set;
-}
+function requesterNames(){ return filterOptions('requester'); }
 function refreshRequesterOptions(){
   const panel = $('#reqPanel'); if (!panel) return;
   const names = requesterNames();
-  ui.reqSel = ui.reqSel.filter(n=>names.includes(n));
+  const sel = ui.multi.requester;
   panel.innerHTML = names.length ? names.map(n=>
-    '<label class="msel-item"><input type="checkbox" value="'+esc(n)+'"'+(ui.reqSel.includes(n)?' checked':'')+'> <span>'+esc(n)+'</span></label>'
+    '<label class="msel-item"><input type="checkbox" value="'+esc(n)+'"'+(sel.includes(n)?' checked':'')+'> <span>'+esc(n)+'</span></label>'
   ).join('') : '<div class="msel-empty">暂无提需人</div>';
   const btn = $('#reqBtn');
   if (btn) {
-    btn.innerHTML = (ui.reqSel.length ? ('提需人：'+esc(ui.reqSel.join('、'))) : '全部提需人') + ' <span class="msel-caret">▾</span>';
-    btn.classList.toggle('on', ui.reqSel.length > 0);
+    btn.innerHTML = (sel.length ? ('提需人：'+esc(sel.join('、'))) : '全部提需人') + ' <span class="msel-caret">▾</span>';
+    btn.classList.toggle('on', sel.length > 0);
   }
   panel.querySelectorAll('input[type=checkbox]').forEach(cb=>{
     cb.addEventListener('change', ()=>{
       const v = cb.value;
-      if (cb.checked) { if (!ui.reqSel.includes(v)) ui.reqSel.push(v); }
-      else ui.reqSel = ui.reqSel.filter(x=>x!==v);
+      if (cb.checked) { if (!ui.multi.requester.includes(v)) ui.multi.requester.push(v); }
+      else ui.multi.requester = ui.multi.requester.filter(x=>x!==v);
       ui.mine = false; syncMineButton();
-      refreshRequesterOptions(); renderBody();
+      updateHselButtons(); refreshRequesterOptions(); renderBody();
     });
   });
 }
-function syncRequesterInput(v){
-  const fi = document.querySelector('[data-filter="requester"]');
-  if (fi) fi.value = v || '';
-}
+function syncRequesterInput(v){ updateHselButtons(); }
 
 /* ===================== 行渲染 ===================== */
 function rowHtml(r, chSpan, matSpan, matSum){
@@ -775,7 +830,7 @@ function rowHtml(r, chSpan, matSpan, matSum){
       tds += '<td class="cellnum"><input class="cell-in num-in" data-fid="'+c.key+'" inputmode="decimal" value="'+esc(r[c.key]==null?0:r[c.key])+'"></td>';
     }
   });
-  tds += '<td class="ops"><button class="op" data-delrow="'+r.id+'" title="删除该行">×</button></td>';
+  tds += '<td class="ops"><button class="op" data-addrow="'+r.id+'" title="在此行下方插入一行（沿用当前渠道/素材）">+</button><button class="op" data-delrow="'+r.id+'" title="删除该行">×</button></td>';
   const style = big ? ' style="background:'+hexA(col,.06)+';--c:'+col+'"' : ' style="--c:transparent"';
   return '<tr data-id="'+r.id+'" class="'+(big?'big':'')+'"'+style+'>'+tds+'</tr>';
 }
@@ -949,7 +1004,7 @@ function renderChannelStats(rows){
   $('#chanNote').textContent = list.length + ' 个渠道';
 }
 
-function renderAll(){ renderCols(); renderHead(); renderLegend(); refreshRequesterOptions(); renderBody(); }
+function renderAll(){ renderCols(); renderHead(); renderLegend(); refreshRequesterOptions(); updateHselButtons(); renderBody(); }
 
 /* ===================== 编辑事件 ===================== */
 $('#board').addEventListener('input', e=>{
@@ -962,10 +1017,12 @@ $('#board').addEventListener('input', e=>{
       const oldVal = (inp._old !== undefined ? inp._old : (inp.dataset.old || '')).trim();
       if (key === 'channel') {
         const op = oldVal.toLowerCase();
-        state.rows.forEach(x=>{ if (String(x.channel||'').trim().toLowerCase() === op) x.channel = inp.value; });
+        if (!op) r.channel = inp.value;   // 空渠道不合并，只改当前行
+        else state.rows.forEach(x=>{ if (String(x.channel||'').trim().toLowerCase() === op) x.channel = inp.value; });
       } else {
         const chKey = String(r.channel||'').trim().toLowerCase(), op = oldVal.toLowerCase();
-        state.rows.forEach(x=>{
+        if (!op) r.material = inp.value;  // 空素材类型不合并，只改当前行
+        else state.rows.forEach(x=>{
           if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === op) x.material = inp.value;
         });
       }
@@ -997,8 +1054,8 @@ $('#board').addEventListener('change', e=>{
   const inp = e.target.closest('[data-fid]');
   if (!inp) return;
   const k = inp.dataset.fid;
+  const tr = inp.closest('tr'); const r = rowById(tr && tr.dataset.id);
   if (k === 'material') {
-    const tr = inp.closest('tr'); const r = rowById(tr && tr.dataset.id);
     if (r) {
       const cur = inp.value.trim();
       const nv = normMaterialName(cur);
@@ -1011,13 +1068,32 @@ $('#board').addEventListener('change', e=>{
         inp.value = nv; inp._old = nv; inp.dataset.old = nv;
         scheduleSave(); schedulePush();
       }
+      autoPlaceRow(r);
     }
     renderBody();
     return;
   }
-  if (k === 'channel') renderBody();
+  if (k === 'channel') { autoPlaceRow(r); renderBody(); }
 });
 $('#board').addEventListener('click', e=>{
+  const ins = e.target.closest('[data-addrow]');
+  if (ins) {
+    const idx = state.rows.findIndex(r=>r.id===ins.dataset.addrow);
+    if (idx >= 0) {
+      const src = state.rows[idx];
+      const r = {id:newId(), channel:src.channel||'', material:src.material||'', category:'', requester:'', target:0, needs:0, packs:0};
+      state.customCols.forEach(c=>{ r[c.key] = c.type==='num'?0:''; });
+      state.rows.splice(idx+1, 0, r);
+      renderBody(); refreshRequesterOptions(); renderLegend(); save(); schedulePush();
+      const t = rowEl(r.id);
+      if (t) {
+        t.scrollIntoView({block:'nearest',behavior:'smooth'});
+        const inp = t.querySelector('[data-fid="target"]');
+        if (inp) { inp.focus(); if (inp.select) inp.select(); }
+      }
+    }
+    return;
+  }
   const del = e.target.closest('[data-delrow]');
   if (del) {
     const id = del.dataset.delrow;
@@ -1035,21 +1111,40 @@ $('#board').addEventListener('click', e=>{
   }
 });
 $('#btnAddRow').addEventListener('click', ()=>{
-  const last = state.rows[state.rows.length-1];
-  const r = {id:newId(), channel:last?last.channel:'', material:'', category:'', requester:'', target:0, needs:0, packs:0};
+  const r = {id:newId(), channel:'', material:'', category:'', requester:'', target:0, needs:0, packs:0};
   state.customCols.forEach(c=>{ r[c.key] = c.type==='num'?0:''; });
   state.rows.push(r);
   renderBody(); save(); schedulePush();
   const t = rowEl(r.id); if (t) { const inp = t.querySelector('[data-fid="channel"]'); if(inp) inp.focus(); t.scrollIntoView({block:'nearest',behavior:'smooth'}); }
 });
+/* 填完渠道/素材后，把孤立的新行移到同渠道（同素材）块末尾，自动合并单元格 */
+function autoPlaceRow(r){
+  if (!r) return;
+  const nv = v => String(v==null?'':v).trim().toLowerCase();
+  const key = nv(r.channel); if (!key) return;
+  const idx = state.rows.indexOf(r); if (idx < 0) return;
+  const prev = state.rows[idx-1], next = state.rows[idx+1];
+  if ((prev && nv(prev.channel)===key) || (next && nv(next.channel)===key)) return;
+  const km = nv(r.material);
+  let target = -1;
+  if (km) state.rows.forEach((x,i)=>{ if (x.id!==r.id && nv(x.channel)===key && nv(x.material)===km) target = i; });
+  if (target < 0) state.rows.forEach((x,i)=>{ if (x.id!==r.id && nv(x.channel)===key) target = i; });
+  if (target < 0) return;
+  state.rows.splice(idx,1);
+  const insertAt = target > idx ? target : target + 1;
+  state.rows.splice(insertAt, 0, r);
+}
 $('#chkZero').addEventListener('change', e=>{
   state.hideZero = e.target.checked; renderBody(); save(); schedulePush();
 });
 $('#btnClearFilter').addEventListener('click', ()=>{
   Object.keys(ui.filters).forEach(k=>ui.filters[k]='');
   $$('[data-filter]').forEach(i=>i.value='');
-  ui.kind = ''; ui.mine = false; ui.reqSel = [];
+  Object.keys(ui.multi).forEach(k=>{ ui.multi[k] = []; });
+  if ($('#hselPanel')) $('#hselPanel').classList.remove('on');
+  ui.kind = ''; ui.mine = false;
   syncMineButton();
+  updateHselButtons();
   refreshRequesterOptions();
   renderLegend();
   renderBody();
@@ -1061,6 +1156,39 @@ $('#reqBtn').addEventListener('click', e=>{
 });
 $('#reqPanel').addEventListener('click', e=>{ e.stopPropagation(); });
 document.addEventListener('click', ()=>{ const m=$('#reqMsel'); if(m) m.classList.remove('open'); });
+/* 表头多选面板事件 */
+document.addEventListener('click', e=>{
+  const hb = e.target.closest('[data-hsel]');
+  const p = $('#hselPanel'); if (!p) return;
+  if (hb) {
+    e.stopPropagation();
+    if (p.classList.contains('on') && hselKey === hb.dataset.hsel) p.classList.remove('on');
+    else openHsel(hb.dataset.hsel, hb);
+    return;
+  }
+  if (e.target.closest('#hselPanel')) return;
+  p.classList.remove('on');
+}, true);
+$('#hselPanel').addEventListener('change', e=>{
+  const cb = e.target.closest('input[type=checkbox]'); if (!cb || !hselKey) return;
+  const key = hselKey, v = cb.value;
+  if (cb.checked) { if (!ui.multi[key].includes(v)) ui.multi[key].push(v); }
+  else ui.multi[key] = ui.multi[key].filter(x=>x!==v);
+  ui.mine = false; syncMineButton();
+  updateHselButtons(); refreshRequesterOptions(); renderBody();
+});
+$('#hselPanel').addEventListener('click', e=>{
+  const cl = e.target.closest('[data-hsel-clear]');
+  if (cl) {
+    e.stopPropagation();
+    ui.multi[cl.dataset.hselClear] = [];
+    updateHselButtons(); refreshRequesterOptions(); renderBody();
+    return;
+  }
+  e.stopPropagation();
+});
+window.addEventListener('resize', ()=>{ const p=$('#hselPanel'); if(p) p.classList.remove('on'); });
+document.addEventListener('scroll', e=>{ const p=$('#hselPanel'); if(!p || !p.classList.contains('on')) return; const t=e.target; if (t && t.closest && t.closest('#hselPanel')) return; p.classList.remove('on'); }, true);
 /* 只看我的 */
 function syncMineButton(){
   const b = $('#btnMine');
@@ -1070,8 +1198,8 @@ function syncMineButton(){
 }
 $('#btnMine').addEventListener('click', ()=>{
   if (ui.mine) {
-    ui.mine = false; ui.filters.requester = ''; ui.reqSel = [];
-    syncRequesterInput(''); refreshRequesterOptions(); syncMineButton(); renderBody();
+    ui.mine = false; ui.multi.requester = [];
+    syncRequesterInput(''); refreshRequesterOptions(); updateHselButtons(); syncMineButton(); renderBody();
     return;
   }
   let me = myName().trim();
@@ -1080,8 +1208,8 @@ $('#btnMine').addEventListener('click', ()=>{
     if (!me) return;
     setMyName(me);
   }
-  ui.mine = true; ui.filters.requester = ''; ui.reqSel = [];
-  syncRequesterInput(''); refreshRequesterOptions(); syncMineButton(); renderBody();
+  ui.mine = true; ui.multi.requester = [];
+  syncRequesterInput(''); refreshRequesterOptions(); updateHselButtons(); syncMineButton(); renderBody();
   if (!visibleRows().length) toast('当前没有「提需人 = ' + me + '」的行，可在表格「提需人」列填写后查看');
   else toast('已只看「' + me + '」负责的 ' + visibleRows().length + ' 行');
 });
@@ -1097,10 +1225,9 @@ $('.card-head').addEventListener('click', e=>{
   const mc = e.target.closest('[data-catfilter]');
   if (mc) {
     const c = mc.dataset.catfilter;
-    ui.filters.category = (String(ui.filters.category||'').trim() === c) ? '' : c;
-    const fi = document.querySelector('[data-filter="category"]');
-    if (fi) fi.value = ui.filters.category;
-    renderLegend(); renderBody();
+    const has = ui.multi.category.findIndex(x=>String(x||'').trim().toLowerCase()===String(c||'').trim().toLowerCase());
+    if (has >= 0) ui.multi.category.splice(has,1); else ui.multi.category.push(c);
+    updateHselButtons(); renderLegend(); renderBody();
   }
 });
 $('#btnTheme').addEventListener('click', ()=>{
