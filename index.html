@@ -548,7 +548,7 @@ const CORE = [
   {key:'packs',    label:'建包数',     type:'num',  w:100},
   {key:'rate',     label:'quota达成率',type:'rate', w:210}
 ];
-const BUILD_TAG = '2026-12-29e';
+const BUILD_TAG = '2026-12-29f';
 const BIG_HUES = ['#1f4e8c','#bf4227','#6b3fa0','#0e7c66','#a8770f'];
 /* 素材类型判定：素材类型文字里出现「视频/video」→视频，出现「图/帧/image/pic」→图片，其余归其他 */
 const MAT_LABEL = {image:'图片', video:'视频', other:'其他', none:'未标注'};
@@ -567,7 +567,6 @@ function normMaterialName(v){
   if (!s) return s;
   s = s.replace(/^\d+\s*/, '');
   if (!s) s = String(v==null?'':v).trim();
-  if (s === '图') return '图片';
   return s;
 }
 function normalizeMaterialNames(){
@@ -1081,9 +1080,10 @@ $('#board').addEventListener('input', e=>{
         else state.rows.forEach(x=>{ if (String(x.channel||'').trim().toLowerCase() === op) x.channel = inp.value; });
       } else {
         const chKey = String(r.channel||'').trim().toLowerCase(), op = oldVal.toLowerCase();
-        if (!op) r.material = inp.value;  // 空素材类型不合并，只改当前行
+        const mnow = Date.now();
+        if (!op) { r.material = inp.value; r.matU = mnow; }  // 空素材类型不合并，只改当前行
         else state.rows.forEach(x=>{
-          if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === op) x.material = inp.value;
+          if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === op) { x.material = inp.value; x.matU = mnow; }
         });
       }
       inp._old = inp.value;
@@ -1123,8 +1123,9 @@ $('#board').addEventListener('change', e=>{
       if (nv !== inp.value) {
         const chKey = String(r.channel||'').trim().toLowerCase();
         const curKey = cur.toLowerCase();
+        const mnow = Date.now();
         state.rows.forEach(x=>{
-          if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === curKey) x.material = nv;
+          if (String(x.channel||'').trim().toLowerCase() === chKey && String(x.material||'').trim().toLowerCase() === curKey) { x.material = nv; x.matU = mnow; }
         });
         inp.value = nv; inp._old = nv; inp.dataset.old = nv;
         scheduleSave(); schedulePush();
@@ -1718,7 +1719,7 @@ function matrixToRows(matrix){
     if (!ch && !mat && !cat) { skipped++; continue; }
     const tn = parseFloat(String(tg).replace(/[,，\s]/g,''));
     rows.push({
-      id:newId(), channel:ch, material:mat, category:cat,
+      id:newId(), channel:ch, material:mat, matU:Date.now(), category:cat,
       requester:splitReq(req).join('/'),
       target:(isFinite(tn)?tn:0),
       needs:(isFinite(parseFloat(nd))?parseFloat(nd):0),
@@ -1957,7 +1958,19 @@ function cloudApplyRemote(remote, replace){
     rrows.forEach(rr=>{
       const lr = local.get(rr.id);
       if (!lr) { local.set(rr.id, rr); adopted.add(rr.id); }
-      else if ((rr._u||0) > (lr._u||0)) { local.set(rr.id, rr); adopted.add(rr.id); }
+      else if ((rr._u||0) > (lr._u||0)) {
+        // 旧版页面会把「含图/含视频」的素材名强制改写成 图片/视频，这里还原为本地保留的原名
+        const lm = String(lr.material||''), rm = String(rr.material||'');
+        const generic = (rm === '图片' || rm === '视频');
+        const staleRewrite = lr.matU && (rr.matU||0) <= lr.matU && generic && lm && lm !== rm && /图|视频/.test(lm);
+        if (staleRewrite) {
+          const fixed = Object.assign({}, rr, {material: lm, matU: lr.matU, _u: (rr._u||0) + 1});
+          local.set(rr.id, fixed); adopted.add(rr.id); cloud.dirty = true;
+          if (!cloud._warnStale) { cloud._warnStale = true; toast('检测到旧版页面把素材名改回「'+rm+'」，已还原为「'+lm+'」'); }
+        } else {
+          local.set(rr.id, rr); adopted.add(rr.id);
+        }
+      }
     });
     const out = [];
     state.rows.forEach(r=>{
